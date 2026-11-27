@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { createRoot } from 'react-dom/client';
 import { mix, lines, key } from './mix.js';
 import { api } from './api.js';
+import { PLAN, TASK_IDS, RULES, GUT, reel, dayOf, phaseOf, outlierRatio, mixFor } from './playbook.js';
 
 
 const build = p => mix(p.niche.trim() || 'my niche', lines(p.subs), lines(p.formats), lines(p.angles));
@@ -59,8 +60,8 @@ const useRoute = () => {
     addEventListener('hashchange', on);
     return () => removeEventListener('hashchange', on);
   }, []);
-  const m = hash.match(/^#\/projects\/(\d+)$/);
-  if (m) return { page: 'project', id: Number(m[1]) };
+  const m = hash.match(/^#\/projects\/(\d+)(\/playbook)?$/);
+  if (m) return { page: m[2] ? 'playbook' : 'project', id: Number(m[1]) };
   return { page: hash === '#/library' ? 'library' : 'projects' };
 };
 
@@ -78,6 +79,7 @@ function App({ user, onLogout, onExpired }) {
           <button onClick={onLogout}>Log out</button>
         </nav>
       </div>
+      {route.page === 'playbook' && <Playbook key={route.id} projectId={route.id} fail={e => (e.status === 401 ? onExpired() : null)} />}
       {route.page === 'project' && <Planner key={route.id} projectId={route.id} isAdmin={isAdmin} fail={e => (e.status === 401 ? onExpired() : null)} />}
       {route.page === 'library' && <Library isAdmin={isAdmin} onExpired={onExpired} />}
       {route.page === 'projects' && <Projects onExpired={onExpired} />}
@@ -319,7 +321,10 @@ function Planner({ projectId, isAdmin, fail }) {
 
   return (
     <>
-      <p><a href="#/">← All projects</a></p>
+      <div className="bar" style={{ justifyContent: 'space-between' }}>
+        <a href="#/">← All projects</a>
+        <a href={`#/projects/${projectId}/playbook`}>90-day playbook →</a>
+      </div>
       <div className="grid">
         <div><label htmlFor="pname">Project name</label><input id="pname" value={inputs.name} onChange={set('name')} /></div>
         <div><label htmlFor="niche">Main niche</label><input id="niche" placeholder="e.g. Building on socials" value={inputs.niche} onChange={set('niche')} /></div>
@@ -364,6 +369,172 @@ function Planner({ projectId, isAdmin, fail }) {
       {info && <GuideModal guide={info} isAdmin={false} fail={fail} onClose={() => setInfo(null)} />}
       {open && <NotesDrawer base={base} idea={open} fail={failHere} onCount={noteCount => patch(open, { noteCount })} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+
+const Source = ({ id }) => <a className="src" href={reel(id)} target="_blank" rel="noopener noreferrer">source</a>;
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+function Playbook({ projectId, fail }) {
+  const base = '/projects/' + projectId;
+  const [p, setP] = useState(null); // { name, start, done: [task ids] }
+  const [tab, setTab] = useState('plan');
+  const [error, setError] = useState('');
+  const queue = useRef(Promise.resolve());
+  const failHere = e => (e.status === 401 ? fail(e) : setError(e.message));
+
+  useEffect(() => {
+    api(base).then(x => setP({ name: x.name, start: x.playbookStart, done: lines(x.playbookDone) })).catch(failHere);
+  }, []);
+
+  if (!p) return error ? <p role="alert" style={{ color: 'crimson' }}>{error} <a href="#/">Back to projects</a></p> : <p>Loading…</p>;
+
+  // Saves run one after another, so a slow request can't overwrite a newer change
+  const save = next => {
+    const prev = p;
+    setP(next);
+    queue.current = queue.current
+      .then(() => api(base + '/playbook', { start: next.start, done: next.done.join('\n') }))
+      .then(() => setError(''), e => { failHere(e); setP(prev); });
+  };
+  const tick = (id, on) => save({ ...p, done: on ? [...p.done, id] : p.done.filter(x => x !== id) });
+
+  const day = dayOf(p.start);
+  const phase = day && phaseOf(day);
+  const nDone = p.done.filter(id => TASK_IDS.includes(id)).length;
+
+  return (
+    <>
+      <p><a href={`#${base}`}>← {p.name}</a></p>
+      <h2 style={{ marginBottom: 4 }}>90-day playbook</h2>
+      <p><small>Build in public on social media. Every task and rule links to the reel it came from.</small></p>
+
+      <div className="pb-counter">
+        <div className="pb-day">{day ? <>Day {day}<small>/90</small></> : 'Not started'}</div>
+        <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+          <div>{phase ? <><b>{phase.name}</b> · {phase.goal}</> : 'Set your Day 1 to begin.'}</div>
+          <div className="pb-track"><div style={{ width: `${(day ?? 0) / 90 * 100}%` }} /></div>
+          <small>{nDone} of {TASK_IDS.length} tasks done</small>
+        </div>
+        <div>
+          <label htmlFor="pb-start">Day 1</label>
+          <input id="pb-start" type="date" value={p.start} onChange={e => save({ ...p, start: e.target.value })} style={{ width: 'auto' }} />
+          {!p.start && <button className="primary" style={{ marginLeft: 8 }} onClick={() => save({ ...p, start: todayIso() })}>Start today</button>}
+        </div>
+      </div>
+      {error && <p role="alert" style={{ color: 'crimson' }}>Not saved: {error}</p>}
+
+      <div className="bar" role="tablist">
+        {[['plan', 'Plan'], ['rules', "Do & don't"], ['tools', 'Tools']].map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'primary' : ''} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
+
+      {tab === 'plan' && PLAN.map(ph => (
+        <section key={ph.name} className={`pb-phase ${ph === phase ? 'now' : ''}`}>
+          <div className="bar" style={{ justifyContent: 'space-between', margin: 0 }}>
+            <h3 style={{ margin: 0 }}>{ph.name}</h3><small>Days {ph.days[0]}–{ph.days[1]}</small>
+          </div>
+          <p style={{ margin: '4px 0 8px' }}><small>{ph.goal}</small></p>
+          {ph.weeks.map(w => (
+            <div key={w.title}>
+              <h4>{w.title}</h4>
+              {w.tasks.map(([id, text, src]) => (
+                <div key={id} className={`pb-task ${p.done.includes(id) ? 'done' : ''}`}>
+                  <input type="checkbox" id={'pb-' + id} checked={p.done.includes(id)} onChange={e => tick(id, e.target.checked)} />
+                  <label htmlFor={'pb-' + id}>{text}</label> <Source id={src} />
+                </div>
+              ))}
+            </div>
+          ))}
+        </section>
+      ))}
+
+      {tab === 'rules' && <Rules />}
+      {tab === 'tools' && <div className="grid"><OutlierTool /><MixTool /><GutTool /></div>}
+    </>
+  );
+}
+
+function Rules() {
+  const [f, setF] = useState('all');
+  return (
+    <>
+      <div className="bar">
+        {[['all', 'All'], ['do', 'Do'], ['dont', "Don't"]].map(([id, label]) => (
+          <button key={id} aria-pressed={f === id} className={f === id ? 'primary' : ''} onClick={() => setF(id)}>{label}</button>
+        ))}
+      </div>
+      <ul className="projects">
+        {RULES.filter(r => f === 'all' || r[0] === f).map(([kind, rule, why, src]) => (
+          <li key={rule} className="pb-rule">
+            <span className={`pb-tag ${kind}`}>{kind === 'do' ? 'DO' : "DON'T"}</span>
+            <span style={{ flex: 1 }}><b>{rule}</b><br /><small>{why}</small> <Source id={src} /></span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function OutlierTool() {
+  const [views, setViews] = useState('48000');
+  const [followers, setFollowers] = useState('6200');
+  const r = outlierRatio(Number(views), Number(followers));
+  return (
+    <div className="pb-tool">
+      <h3>Is this video an outlier?</h3>
+      <p><small>Only borrow hooks and topics from videos with at least 5x more views than the creator has followers.</small></p>
+      <label htmlFor="pb-views">Views</label>
+      <input id="pb-views" type="number" min="0" value={views} onChange={e => setViews(e.target.value)} />
+      <label htmlFor="pb-followers" style={{ marginTop: 8 }}>Creator's followers</label>
+      <input id="pb-followers" type="number" min="0" value={followers} onChange={e => setFollowers(e.target.value)} />
+      <p className={`pb-result ${!Number(followers) ? '' : r >= 5 ? 'good' : 'bad'}`}>
+        {!Number(followers) ? "Enter the creator's follower count." : `${r.toFixed(1)}x. ${r >= 5 ? 'Outlier. Save its hook and topic.' : 'Not an outlier. Keep looking.'}`}
+      </p>
+      <Source id="Dey7trKBDgs" />
+    </div>
+  );
+}
+
+function MixTool() {
+  const [n, setN] = useState(5);
+  const m = mixFor(n);
+  return (
+    <div className="pb-tool">
+      <h3>Your weekly content mix</h3>
+      <label htmlFor="pb-posts">Posts per week: {n}</label>
+      <input id="pb-posts" type="range" min="3" max="14" value={n} onChange={e => setN(Number(e.target.value))} />
+      <p className="pb-result"><b>{m.expert}</b> expert (tips, comparisons, mistakes, Q&amp;A)<br /><b>{m.journey}</b> journey (series, numbers, your story, lessons)</p>
+      <p><small>Once you have customers, make one expert post each week a real customer result.</small></p>
+      <Source id="DaklGYdBPDO" />
+    </div>
+  );
+}
+
+function GutTool() {
+  const [answers, setAnswers] = useState({});
+  const complete = GUT.every((_, i) => i in answers);
+  const bad = GUT.some(([, safe], i) => i in answers && answers[i] !== safe);
+  return (
+    <div className="pb-tool">
+      <h3>Should I post this?</h3>
+      {GUT.map(([q], i) => (
+        <div key={q} className="pb-q">
+          <span>{q}</span>
+          <span className="bar" style={{ margin: 0, flexWrap: 'nowrap' }}>
+            {[[true, 'Yes'], [false, 'No']].map(([v, label]) => (
+              <button key={label} aria-pressed={answers[i] === v} className={answers[i] === v ? 'primary' : ''}
+                onClick={() => setAnswers({ ...answers, [i]: v })}>{label}</button>
+            ))}
+          </span>
+        </div>
+      ))}
+      <p className={`pb-result ${complete ? (bad ? 'bad' : 'good') : ''}`}>
+        {!complete ? 'Answer all five questions.' : bad ? "Don't post it. Re-upload an older video instead." : 'Post it.'}
+      </p>
+      <Source id="Ddq1aA9NulM" />
+    </div>
   );
 }
 

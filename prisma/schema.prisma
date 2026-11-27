@@ -35,6 +35,8 @@ model Project {
   subs      String
   formats   String
   angles    String
+  playbookStart String @default("") // "YYYY-MM-DD" = Day 1 of the 90-day playbook, "" = not started
+  playbookDone  String @default("") // ticked task ids from web/playbook.js, one per line
   createdAt DateTime  @default(now())
   contents  Content[]
 

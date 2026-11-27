@@ -176,6 +176,16 @@ app.delete('/api/projects/:id', requireUser, ownProject, async (req, res) => {
   res.json({ ok: true });
 });
 
+// Saves the whole playbook state at once (the client sends saves in order)
+app.put('/api/projects/:id/playbook', requireUser, ownProject, async (req, res) => {
+  const { start, done } = req.body ?? {};
+  const okStart = start === '' || (typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start));
+  const okDone = str(done, 5000) && done.split('\n').every(id => /^[a-z0-9-]{0,40}$/.test(id));
+  if (!okStart || !okDone) return res.status(400).json({ error: 'start must be YYYY-MM-DD or empty, done a list of task ids' });
+  await prisma.project.update({ where: { id: req.project.id }, data: { playbookStart: start, playbookDone: done } });
+  res.json({ ok: true });
+});
+
 const contentKey = (req, src) => {
   const { sub, format, angle } = src ?? {};
   return [sub, format, angle].every(v => str(v, 500)) ? { projectId: req.project.id, sub, format, angle } : null;

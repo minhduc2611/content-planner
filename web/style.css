@@ -55,3 +55,28 @@ button.info { border:none; background:none; padding:2px 6px; color:var(--accent)
 .tiptap-wrap .tiptap:focus { border-color:var(--accent); }
 .tiptap-wrap .tiptap > *:first-child { margin-top:0; }
 .tiptap-wrap blockquote { border-left:3px solid var(--line); margin-left:0; padding-left:12px; color:var(--muted); }
+.pb-counter { display:flex; flex-wrap:wrap; gap:16px 24px; align-items:center; padding:16px; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+.pb-day { font-size:30px; font-weight:700; font-variant-numeric:tabular-nums; }
+.pb-track { height:8px; border-radius:99px; background:var(--line); overflow:hidden; margin:8px 0 4px; }
+.pb-track div { height:100%; background:var(--accent); }
+.pb-phase { padding:16px; margin-bottom:12px; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+.pb-phase.now { border-color:var(--accent); }
+.pb-phase h4 { margin:12px 0 4px; font-size:14px; color:var(--muted); }
+.pb-task { display:flex; gap:8px; align-items:flex-start; padding:4px 0; }
+.pb-task input { width:auto; margin-top:3px; }
+.pb-task label { font-weight:400; margin:0; display:inline; }
+.pb-task.done label { color:var(--muted); text-decoration:line-through; }
+.src { font-size:12px; white-space:nowrap; }
+.pb-rule { justify-content:flex-start !important; align-items:flex-start !important; }
+.pb-tag { font-size:12px; font-weight:700; padding:2px 8px; border-radius:4px; white-space:nowrap; }
+.pb-tag.do { color:#15803d; background:color-mix(in srgb, #16a34a 15%, transparent); }
+.pb-tag.dont { color:#b91c1c; background:color-mix(in srgb, #dc2626 15%, transparent); }
+@media (prefers-color-scheme: dark) { .pb-tag.do { color:#4ade80; } .pb-tag.dont { color:#f87171; } }
+.pb-tool { padding:16px; background:var(--card); border:1px solid var(--line); border-radius:8px; display:flex; flex-direction:column; gap:4px; }
+.pb-tool h3 { margin:0 0 4px; font-size:16px; }
+.pb-result { padding:10px 12px; border-radius:6px; background:var(--bg); margin:8px 0; }
+.pb-result.good { color:#15803d; background:color-mix(in srgb, #16a34a 12%, transparent); }
+.pb-result.bad { color:#b91c1c; background:color-mix(in srgb, #dc2626 12%, transparent); }
+@media (prefers-color-scheme: dark) { .pb-result.good { color:#4ade80; } .pb-result.bad { color:#f87171; } }
+.pb-q { display:flex; justify-content:space-between; gap:8px; align-items:center; font-size:14px; }
+.pb-q button { padding:3px 10px; }
