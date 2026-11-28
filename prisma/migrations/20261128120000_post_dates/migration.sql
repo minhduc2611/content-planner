@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Note" ADD COLUMN "postOn" TEXT NOT NULL DEFAULT '';

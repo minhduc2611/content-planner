@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { createRoot } from 'react-dom/client';
 import { mix, lines, key } from './mix.js';
 import { api } from './api.js';
+import { preview } from './draft.js';
 import { PLAN, TASK_IDS, RULES, GUT, reel, dayOf, phaseOf, outlierRatio, mixFor } from './playbook.js';
 
 
@@ -60,8 +61,8 @@ const useRoute = () => {
     addEventListener('hashchange', on);
     return () => removeEventListener('hashchange', on);
   }, []);
-  const m = hash.match(/^#\/projects\/(\d+)(\/playbook)?$/);
-  if (m) return { page: m[2] ? 'playbook' : 'project', id: Number(m[1]) };
+  const m = hash.match(/^#\/projects\/(\d+)(?:\/(playbook|calendar|drafts))?$/);
+  if (m) return { page: m[2] ?? 'project', id: Number(m[1]) };
   return { page: hash === '#/library' ? 'library' : 'projects' };
 };
 
@@ -79,6 +80,8 @@ function App({ user, onLogout, onExpired }) {
           <button onClick={onLogout}>Log out</button>
         </nav>
       </div>
+      {route.page === 'drafts' && <Drafts key={route.id} projectId={route.id} fail={e => (e.status === 401 ? onExpired() : null)} />}
+      {route.page === 'calendar' && <Calendar key={route.id} projectId={route.id} fail={e => (e.status === 401 ? onExpired() : null)} />}
       {route.page === 'playbook' && <Playbook key={route.id} projectId={route.id} fail={e => (e.status === 401 ? onExpired() : null)} />}
       {route.page === 'project' && <Planner key={route.id} projectId={route.id} isAdmin={isAdmin} fail={e => (e.status === 401 ? onExpired() : null)} />}
       {route.page === 'library' && <Library isAdmin={isAdmin} onExpired={onExpired} />}
@@ -323,7 +326,11 @@ function Planner({ projectId, isAdmin, fail }) {
     <>
       <div className="bar" style={{ justifyContent: 'space-between' }}>
         <a href="#/">← All projects</a>
-        <a href={`#/projects/${projectId}/playbook`}>90-day playbook →</a>
+        <span className="bar" style={{ margin: 0 }}>
+          <a href={`#/projects/${projectId}/drafts`}>Drafts →</a>
+          <a href={`#/projects/${projectId}/calendar`}>Posting calendar →</a>
+          <a href={`#/projects/${projectId}/playbook`}>90-day playbook →</a>
+        </span>
       </div>
       <div className="grid">
         <div><label htmlFor="pname">Project name</label><input id="pname" value={inputs.name} onChange={set('name')} /></div>
@@ -345,10 +352,10 @@ function Planner({ projectId, isAdmin, fail }) {
       </div>
       {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
       {combos.length === 0 && <p>Add your niche and at least one sub-niche, format and angle, then click <b>Mix &amp; save</b>.</p>}
-      {combos.length > 0 && <p><small>Click an idea to open its notes.</small></p>}
+      {combos.length > 0 && <p><small>Click an idea to write drafts for it.</small></p>}
 
       <div className="wrap"><table>
-        <thead><tr><th>Done</th><th>#</th><th>Sub-niche</th><th>Format</th><th>Angle</th><th>Brief</th><th>Notes</th></tr></thead>
+        <thead><tr><th>Done</th><th>#</th><th>Sub-niche</th><th>Format</th><th>Angle</th><th>Brief</th><th>Drafts</th></tr></thead>
         <tbody>
           {shown.map((c, i) => {
             const st = contents[key(c)] ?? {};
@@ -374,6 +381,173 @@ function Planner({ projectId, isAdmin, fail }) {
 
 const Source = ({ id }) => <a className="src" href={reel(id)} target="_blank" rel="noopener noreferrer">source</a>;
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// Pick an idea (and optionally a day), create an empty draft on it, then open it
+function NewDraft({ ideas, day, onDay, create, label }) {
+  const [idea, setIdea] = useState('');
+  const submit = e => { e.preventDefault(); const i = ideas[Number(idea)]; create(i, day).then(n => n && setIdea('')); };
+  return (
+    <>
+      <form className="bar" onSubmit={submit}>
+        <select aria-label="Idea" required value={idea} onChange={e => setIdea(e.target.value)} style={{ flex: '1 1 260px', minWidth: 0 }}>
+          <option value="" disabled>Pick an idea for a new draft…</option>
+          {ideas.map((i, n) => <option key={key(i)} value={n}>{i.brief}</option>)}
+        </select>
+        <input type="date" aria-label="Post on" value={day} onChange={e => onDay(e.target.value)} style={{ width: 'auto', flex: 'none' }} />
+        <button className="primary" disabled={!ideas.length}>{label}</button>
+      </form>
+      {!ideas.length && <p><small>Add sub-niches, formats and angles on the project page first.</small></p>}
+    </>
+  );
+}
+
+// Loads a project (with its drafts) and gives the pages below the shared draft actions
+function useDrafts(projectId, fail) {
+  const base = '/projects/' + projectId;
+  const [p, setP] = useState(null);
+  const [open, setOpen] = useState(null); // { idea, noteId } for the notes drawer
+  const [error, setError] = useState('');
+  const failHere = e => (e.status === 401 ? fail(e) : setError(e.message));
+  const load = () => api(base).then(x => { setP(x); setError(''); }).catch(failHere);
+  useEffect(() => { load(); }, []);
+  const ideas = p ? build(p) : [];
+  const ideaOf = d => ideas.find(i => key(i) === key(d)) ?? { ...d, brief: `${d.format} video: ${d.angle} on ${d.sub}` };
+  const write = (path, body, method) => api(base + path, body, method).then(r => { load(); return r; }).catch(failHere);
+  return {
+    base, p, ideas, ideaOf, error, open, setOpen,
+    reschedule: (d, postOn) => write(`/notes/${d.id}`, { postOn }),
+    posted: (d, done) => write('/content', { sub: d.sub, format: d.format, angle: d.angle, done }),
+    create: (idea, postOn) => write('/notes', { sub: idea.sub, format: idea.format, angle: idea.angle, postOn }, 'POST')
+      .then(n => { if (n) setOpen({ idea, noteId: n.id }); return n; }),
+    drawer: open && <NotesDrawer base={base} idea={open.idea} initialId={open.noteId} fail={failHere} onCount={() => {}} onClose={() => { setOpen(null); load(); }} />,
+    gate: !p && (error ? <p role="alert" style={{ color: 'crimson' }}>{error} <a href="#/">Back to projects</a></p> : <p>Loading…</p>),
+  };
+}
+
+function DraftChip({ d, ctx, today }) {
+  return (
+    <div className={`cal-chip ${d.done ? 'done' : d.postOn && d.postOn < today ? 'late' : ''}`}>
+      <input type="checkbox" checked={d.done} aria-label="Posted" title="Posted" onChange={e => ctx.posted(d, e.target.checked)} />
+      <button className="link" title={ctx.ideaOf(d).brief} onClick={() => ctx.setOpen({ idea: ctx.ideaOf(d), noteId: d.id })}>{d.preview}</button>
+    </div>
+  );
+}
+
+const DRAFT_FILTERS = [['all', 'All'], ['upcoming', 'Coming up'], ['unscheduled', 'Not scheduled'], ['late', 'Late'], ['posted', 'Posted']];
+
+function Drafts({ projectId, fail }) {
+  const ctx = useDrafts(projectId, fail);
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState('all');
+  const [day, setDay] = useState('');
+  if (ctx.gate) return ctx.gate;
+  const today = todayIso();
+  const test = {
+    all: () => true, posted: d => d.done, unscheduled: d => !d.postOn && !d.done,
+    upcoming: d => d.postOn >= today && !d.done, late: d => d.postOn && d.postOn < today && !d.done,
+  };
+  const words = q.toLowerCase();
+  const shown = ctx.p.drafts.filter(test[show]).filter(d => !words || `${d.preview} ${ctx.ideaOf(d).brief}`.toLowerCase().includes(words));
+  const count = id => ctx.p.drafts.filter(test[id]).length;
+
+  return (
+    <>
+      <p><a href={`#${ctx.base}`}>← {ctx.p.name}</a> · <a href={`#${ctx.base}/calendar`}>Posting calendar</a></p>
+      <h2 style={{ marginBottom: 4 }}>Drafts</h2>
+      <p><small>Every draft in this project, newest edit first. Click one to edit it.</small></p>
+      <NewDraft ideas={ctx.ideas} day={day} onDay={setDay} create={ctx.create} label="New draft" />
+      {ctx.error && <p role="alert" style={{ color: 'crimson' }}>{ctx.error}</p>}
+      <div className="bar" role="tablist">
+        {DRAFT_FILTERS.map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={show === id} className={show === id ? 'primary' : ''} onClick={() => setShow(id)}>{label} ({count(id)})</button>
+        ))}
+        <input placeholder="Search drafts…" aria-label="Search drafts" value={q} onChange={e => setQ(e.target.value)} />
+      </div>
+      {shown.length === 0 && <p><small>{ctx.p.drafts.length ? 'No drafts match.' : 'No drafts yet. Pick an idea above to write your first one.'}</small></p>}
+      <ul className="notes">
+        {shown.map(d => (
+          <li key={d.id} className="draft-row">
+            <DraftChip d={d} ctx={ctx} today={today} />
+            <div className="draft-meta">
+              <small>{ctx.ideaOf(d).brief}</small>
+              <span className="bar" style={{ margin: 0 }}>
+                <input type="date" aria-label="Post on" style={{ width: 'auto' }} value={d.postOn} onChange={e => ctx.reschedule(d, e.target.value)} />
+                <small>edited {when(d.updatedAt)}</small>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {ctx.drawer}
+    </>
+  );
+}
+
+// Month grid of drafts by post date. A draft's tick is its idea's "done", the same tick as on the ideas table.
+function Calendar({ projectId, fail }) {
+  const ctx = useDrafts(projectId, fail);
+  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [day, setDay] = useState(todayIso());
+  if (ctx.gate) return ctx.gate;
+
+  const today = todayIso();
+  const byDay = {};
+  for (const d of ctx.p.drafts) if (d.postOn) (byDay[d.postOn] ??= []).push(d);
+  const unscheduled = ctx.p.drafts.filter(d => !d.postOn);
+  const upcoming = ctx.p.drafts.filter(d => d.postOn >= today).length;
+
+  const first = (month.getDay() + 6) % 7; // Monday-first grid
+  const inMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const days = Array.from({ length: Math.ceil((first + inMonth) / 7) * 7 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), i - first + 1));
+  const shift = n => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  const chip = d => <DraftChip key={d.id} d={d} ctx={ctx} today={today} />;
+
+  return (
+    <>
+      <p><a href={`#${ctx.base}`}>← {ctx.p.name}</a> · <a href={`#${ctx.base}/drafts`}>All drafts</a></p>
+      <h2 style={{ marginBottom: 4 }}>Posting calendar</h2>
+      <p><small>Give each draft a post date. Tick a draft once it's posted. {upcoming} coming up, {unscheduled.length} not scheduled.</small></p>
+      <NewDraft ideas={ctx.ideas} day={day} onDay={setDay} create={ctx.create} label="Plan a post" />
+      {ctx.error && <p role="alert" style={{ color: 'crimson' }}>{ctx.error}</p>}
+
+      <div className="bar" style={{ justifyContent: 'space-between' }}>
+        <h3 style={{ margin: 0 }}>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h3>
+        <span className="bar" style={{ margin: 0 }}>
+          <button onClick={() => shift(-1)} aria-label="Previous month">←</button>
+          <button onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}>Today</button>
+          <button onClick={() => shift(1)} aria-label="Next month">→</button>
+        </span>
+      </div>
+      <div className="wrap"><div className="cal">
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(w => <div key={w} className="cal-head">{w}</div>)}
+        {days.map(d => {
+          const iso = isoOf(d);
+          return (
+            <div key={iso} className={`cal-day ${d.getMonth() !== month.getMonth() ? 'other' : ''} ${iso === today ? 'today' : ''}`}>
+              <button className="cal-num" title="Plan a post on this day" onClick={() => setDay(iso)}>{d.getDate()}</button>
+              {(byDay[iso] ?? []).map(chip)}
+            </div>
+          );
+        })}
+      </div></div>
+
+      <h3>Not scheduled</h3>
+      {unscheduled.length === 0 ? <p><small>Every draft has a date.</small></p> : (
+        <ul className="notes">
+          {unscheduled.map(d => (
+            <li key={d.id} className="cal-row">
+              {chip(d)}
+              <input type="date" aria-label="Post on" style={{ width: 'auto' }} value="" onChange={e => ctx.reschedule(d, e.target.value)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {ctx.drawer}
+    </>
+  );
+}
 
 function Playbook({ projectId, fail }) {
   const base = '/projects/' + projectId;
@@ -538,18 +712,13 @@ function GutTool() {
   );
 }
 
-// Plain-text preview of a Tiptap JSON doc, for the notes list
-const preview = body => {
-  const out = [];
-  const walk = n => { if (n.text) out.push(n.text); n.content?.forEach(walk); if (n.type !== 'text') out.push(' '); };
-  try { walk(JSON.parse(body)); } catch {}
-  return out.join('').replace(/\s+/g, ' ').trim().slice(0, 140) || 'Empty note';
-};
 const when = d => new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-function NotesDrawer({ base, idea, fail, onCount, onClose }) {
+const dayLabel = d => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+function NotesDrawer({ base, idea, fail, onCount, onClose, initialId = null }) {
   const [notes, setNotes] = useState(null);
-  const [activeId, setActiveId] = useState(null);
+  const [activeId, setActiveId] = useState(initialId);
   const [error, setError] = useState('');
   const flush = useRef(null); // set by the open editor: saves pending changes
   const ideaKey = { sub: idea.sub, format: idea.format, angle: idea.angle };
@@ -564,10 +733,11 @@ function NotesDrawer({ base, idea, fail, onCount, onClose }) {
 
   const create = () => api(base + '/notes', ideaKey, 'POST').then(n => { setNotes([n, ...notes]); setActiveId(n.id); setError(''); }).catch(failHere);
   const remove = n => {
-    if (!confirm('Delete this note? This can\'t be undone.')) return;
+    if (!confirm('Delete this draft? This can\'t be undone.')) return;
     api(`${base}/notes/${n.id}`, {}, 'DELETE').then(() => { flush.current = null; setNotes(notes.filter(x => x.id !== n.id)); setActiveId(null); }).catch(failHere);
   };
-  const save = (id, body) => api(`${base}/notes/${id}`, { body }).then(n => setNotes(list => list.map(x => (x.id === id ? n : x))));
+  const save = (id, change) => api(`${base}/notes/${id}`, change).then(n => setNotes(list => list.map(x => (x.id === id ? n : x))));
+  const schedule = (id, postOn) => save(id, { postOn }).then(() => setError(''), failHere);
 
   const active = notes?.find(n => n.id === activeId);
 
@@ -583,21 +753,26 @@ function NotesDrawer({ base, idea, fail, onCount, onClose }) {
         {!notes ? <p>Loading…</p> : active ? (
           <>
             <div className="bar" style={{ justifyContent: 'space-between' }}>
-              <button onClick={() => leaveEditor(() => setActiveId(null))}>← All notes</button>
-              <button onClick={() => remove(active)}>Delete note</button>
+              <button onClick={() => leaveEditor(() => setActiveId(null))}>← All drafts</button>
+              <button onClick={() => remove(active)}>Delete draft</button>
             </div>
-            <NoteEditor key={active.id} note={active} flush={flush} save={body => save(active.id, body)} onError={failHere} />
+            <div className="bar" style={{ margin: 0 }}>
+              <label htmlFor="post-on" style={{ margin: 0 }}>Post on</label>
+              <input id="post-on" type="date" style={{ width: 'auto' }} value={active.postOn} onChange={e => schedule(active.id, e.target.value)} />
+              {active.postOn && <button onClick={() => schedule(active.id, '')}>Unschedule</button>}
+            </div>
+            <NoteEditor key={active.id} note={active} flush={flush} save={body => save(active.id, { body })} onError={failHere} />
           </>
         ) : (
           <>
-            <button className="primary" onClick={create}>+ New note</button>
-            {notes.length === 0 && <p><small>No notes yet. Write down what you want to say in this video.</small></p>}
+            <button className="primary" onClick={create}>+ New draft</button>
+            {notes.length === 0 && <p><small>No drafts yet. Write what you want to say in this video.</small></p>}
             <ul className="notes">
               {notes.map(n => (
                 <li key={n.id}>
                   <button className="note-item" onClick={() => setActiveId(n.id)}>
                     <span>{preview(n.body)}</span>
-                    <small>{when(n.updatedAt)}</small>
+                    <small>{n.postOn ? `📅 Post ${dayLabel(n.postOn)} · ` : ''}edited {when(n.updatedAt)}</small>
                   </button>
                 </li>
               ))}

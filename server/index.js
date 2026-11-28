@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import { prisma } from './db.js';
+import { isDay, preview } from '../web/draft.js';
 import { hashPassword, verifyPassword, DUMMY_HASH, newToken, hashToken, tooManyAttempts } from './auth.js';
 const app = express();
 const PROD = process.env.NODE_ENV === 'production';
@@ -159,10 +160,16 @@ app.post('/api/projects', requireUser, async (req, res) => {
   res.json(p);
 });
 
-// Note bodies are left out of the list (could be long); noteCount tells the UI which ideas have notes
+// Note bodies are left out (could be long): noteCount tells the UI which ideas have notes, drafts feed the calendar
+// shortcut: every draft's preview on each project load; paginate by month if a project reaches thousands of drafts
 app.get('/api/projects/:id', requireUser, ownProject, async (req, res) => {
   const contents = await prisma.content.findMany({ where: { projectId: req.project.id }, include: { _count: { select: { notes: true } } } });
-  res.json({ ...req.project, contents: contents.map(({ sub, format, angle, done, _count }) => ({ sub, format, angle, done, noteCount: _count.notes })) });
+  const notes = await prisma.note.findMany({ where: { content: { projectId: req.project.id } }, include: { content: true }, orderBy: { updatedAt: 'desc' } });
+  res.json({
+    ...req.project,
+    contents: contents.map(({ sub, format, angle, done, _count }) => ({ sub, format, angle, done, noteCount: _count.notes })),
+    drafts: notes.map(({ id, postOn, body, updatedAt, content: { sub, format, angle, done } }) => ({ id, sub, format, angle, done, postOn, preview: preview(body, 200), updatedAt })),
+  });
 });
 
 app.put('/api/projects/:id', requireUser, ownProject, async (req, res) => {
@@ -179,7 +186,7 @@ app.delete('/api/projects/:id', requireUser, ownProject, async (req, res) => {
 // Saves the whole playbook state at once (the client sends saves in order)
 app.put('/api/projects/:id/playbook', requireUser, ownProject, async (req, res) => {
   const { start, done } = req.body ?? {};
-  const okStart = start === '' || (typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start));
+  const okStart = start === '' || isDay(start);
   const okDone = str(done, 5000) && done.split('\n').every(id => /^[a-z0-9-]{0,40}$/.test(id));
   if (!okStart || !okDone) return res.status(400).json({ error: 'start must be YYYY-MM-DD or empty, done a list of task ids' });
   await prisma.project.update({ where: { id: req.project.id }, data: { playbookStart: start, playbookDone: done } });
@@ -215,9 +222,11 @@ app.get('/api/projects/:id/notes', requireUser, ownProject, async (req, res) => 
 
 app.post('/api/projects/:id/notes', requireUser, ownProject, async (req, res) => {
   const where = contentKey(req, req.body);
+  const postOn = req.body?.postOn ?? '';
   if (!where) return res.status(400).json({ error: 'sub, format, angle required' });
+  if (postOn !== '' && !isDay(postOn)) return res.status(400).json({ error: 'postOn must be YYYY-MM-DD or empty' });
   const c = await prisma.content.upsert({ where: { projectId_sub_format_angle: where }, update: {}, create: where });
-  res.json(await prisma.note.create({ data: { contentId: c.id, body: EMPTY_DOC } }));
+  res.json(await prisma.note.create({ data: { contentId: c.id, body: EMPTY_DOC, postOn } }));
 });
 
 // Authorization: the note must belong to an idea inside this user's project
@@ -228,10 +237,21 @@ async function ownNote(req, res, next) {
   next();
 }
 
+app.get('/api/projects/:id/notes/:noteId', requireUser, ownProject, ownNote, (req, res) => res.json(req.note));
+
+// Send body, postOn, or both; a field you leave out is kept
 app.put('/api/projects/:id/notes/:noteId', requireUser, ownProject, ownNote, async (req, res) => {
-  const body = noteBody(req.body?.body);
-  if (!body) return res.status(400).json({ error: 'body must be a Tiptap JSON document' });
-  res.json(await prisma.note.update({ where: { id: req.note.id }, data: { body } }));
+  const data = {};
+  if (req.body?.body !== undefined) {
+    data.body = noteBody(req.body.body);
+    if (!data.body) return res.status(400).json({ error: 'body must be a Tiptap JSON document' });
+  }
+  if (req.body?.postOn !== undefined) {
+    if (req.body.postOn !== '' && !isDay(req.body.postOn)) return res.status(400).json({ error: 'postOn must be YYYY-MM-DD or empty' });
+    data.postOn = req.body.postOn;
+  }
+  if (!Object.keys(data).length) return res.status(400).json({ error: 'send body and/or postOn' });
+  res.json(await prisma.note.update({ where: { id: req.note.id }, data }));
 });
 
 app.delete('/api/projects/:id/notes/:noteId', requireUser, ownProject, ownNote, async (req, res) => {

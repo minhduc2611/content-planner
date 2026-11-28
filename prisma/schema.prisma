@@ -78,6 +78,7 @@ model Note {
   contentId Int
   content   Content  @relation(fields: [contentId], references: [id], onDelete: Cascade)
   body      String
+  postOn    String   @default("") // "YYYY-MM-DD" = the day you plan to post this draft, "" = not scheduled
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
