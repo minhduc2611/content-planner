@@ -98,3 +98,7 @@ button.info { border:none; background:none; padding:2px 6px; color:var(--accent)
 .draft-row { display:flex; flex-direction:column; gap:6px; padding:10px; background:var(--card); border:1px solid var(--line); border-radius:8px; }
 .draft-row .cal-chip { font-size:15px; padding:6px; }
 .draft-meta { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; }
+.cal-chip[draggable] { cursor:grab; }
+.cal-chip[draggable]:active { cursor:grabbing; }
+.cal-day.over, .cal-unscheduled.over { outline:2px dashed var(--accent); outline-offset:-2px; background:color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.cal-unscheduled { padding:4px 8px 8px; margin:12px -8px 0; border-radius:8px; }

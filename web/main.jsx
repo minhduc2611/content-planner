@@ -417,7 +417,10 @@ function useDrafts(projectId, fail) {
   const write = (path, body, method) => api(base + path, body, method).then(r => { load(); return r; }).catch(failHere);
   return {
     base, p, ideas, ideaOf, error, open, setOpen,
-    reschedule: (d, postOn) => write(`/notes/${d.id}`, { postOn }),
+    reschedule: (d, postOn) => {
+      setP(x => ({ ...x, drafts: x.drafts.map(y => (y.id === d.id ? { ...y, postOn } : y)) }));
+      return api(`${base}/notes/${d.id}`, { postOn }).catch(failHere).finally(load); // a failed move snaps back
+    },
     posted: (d, done) => write('/content', { sub: d.sub, format: d.format, angle: d.angle, done }),
     create: (idea, postOn) => write('/notes', { sub: idea.sub, format: idea.format, angle: idea.angle, postOn }, 'POST')
       .then(n => { if (n) setOpen({ idea, noteId: n.id }); return n; }),
@@ -426,9 +429,10 @@ function useDrafts(projectId, fail) {
   };
 }
 
-function DraftChip({ d, ctx, today }) {
+function DraftChip({ d, ctx, today, onDragEnd }) {
   return (
-    <div className={`cal-chip ${d.done ? 'done' : d.postOn && d.postOn < today ? 'late' : ''}`}>
+    <div className={`cal-chip ${d.done ? 'done' : d.postOn && d.postOn < today ? 'late' : ''}`} draggable
+      onDragStart={e => { e.dataTransfer.setData('text/plain', String(d.id)); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={onDragEnd}>
       <input type="checkbox" checked={d.done} aria-label="Posted" title="Posted" onChange={e => ctx.posted(d, e.target.checked)} />
       <button className="link" title={ctx.ideaOf(d).brief} onClick={() => ctx.setOpen({ idea: ctx.ideaOf(d), noteId: d.id })}>{d.preview}</button>
     </div>
@@ -490,7 +494,19 @@ function Calendar({ projectId, fail }) {
   const ctx = useDrafts(projectId, fail);
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [day, setDay] = useState(todayIso());
+  const [over, setOver] = useState(null); // drop target being dragged over: a day, or '' for "Not scheduled"
   if (ctx.gate) return ctx.gate;
+
+  // Drag a draft onto a day to (re)schedule it, or onto "Not scheduled" to clear its date
+  const dropZone = target => ({
+    onDragOver: e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== target) setOver(target); },
+    onDrop: e => {
+      e.preventDefault();
+      setOver(null);
+      const d = ctx.p.drafts.find(x => x.id === Number(e.dataTransfer.getData('text/plain')));
+      if (d && d.postOn !== target) ctx.reschedule(d, target);
+    },
+  });
 
   const today = todayIso();
   const byDay = {};
@@ -502,13 +518,13 @@ function Calendar({ projectId, fail }) {
   const inMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const days = Array.from({ length: Math.ceil((first + inMonth) / 7) * 7 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), i - first + 1));
   const shift = n => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
-  const chip = d => <DraftChip key={d.id} d={d} ctx={ctx} today={today} />;
+  const chip = d => <DraftChip key={d.id} d={d} ctx={ctx} today={today} onDragEnd={() => setOver(null)} />;
 
   return (
     <>
       <p><a href={`#${ctx.base}`}>← {ctx.p.name}</a> · <a href={`#${ctx.base}/drafts`}>All drafts</a></p>
       <h2 style={{ marginBottom: 4 }}>Posting calendar</h2>
-      <p><small>Give each draft a post date. Tick a draft once it's posted. {upcoming} coming up, {unscheduled.length} not scheduled.</small></p>
+      <p><small>Drag drafts between days, or onto "Not scheduled" to clear the date. Tick a draft once it's posted. {upcoming} coming up, {unscheduled.length} not scheduled.</small></p>
       <NewDraft ideas={ctx.ideas} day={day} onDay={setDay} create={ctx.create} label="Plan a post" />
       {ctx.error && <p role="alert" style={{ color: 'crimson' }}>{ctx.error}</p>}
 
@@ -525,7 +541,7 @@ function Calendar({ projectId, fail }) {
         {days.map(d => {
           const iso = isoOf(d);
           return (
-            <div key={iso} className={`cal-day ${d.getMonth() !== month.getMonth() ? 'other' : ''} ${iso === today ? 'today' : ''}`}>
+            <div key={iso} className={`cal-day ${d.getMonth() !== month.getMonth() ? 'other' : ''} ${iso === today ? 'today' : ''} ${over === iso ? 'over' : ''}`} {...dropZone(iso)}>
               <button className="cal-num" title="Plan a post on this day" onClick={() => setDay(iso)}>{d.getDate()}</button>
               {(byDay[iso] ?? []).map(chip)}
             </div>
@@ -533,8 +549,9 @@ function Calendar({ projectId, fail }) {
         })}
       </div></div>
 
+      <section className={`cal-unscheduled ${over === '' ? 'over' : ''}`} {...dropZone('')}>
       <h3>Not scheduled</h3>
-      {unscheduled.length === 0 ? <p><small>Every draft has a date.</small></p> : (
+      {unscheduled.length === 0 ? <p><small>Every draft has a date. Drop one here to clear its date.</small></p> : (
         <ul className="notes">
           {unscheduled.map(d => (
             <li key={d.id} className="cal-row">
@@ -544,6 +561,7 @@ function Calendar({ projectId, fail }) {
           ))}
         </ul>
       )}
+      </section>
       {ctx.drawer}
     </>
   );
