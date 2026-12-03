@@ -34,7 +34,7 @@ Every account is `user` by default. Admins can add/edit/delete the formats & ang
 |---|---|---|
 | `DATABASE_URL` | yes | Postgres connection string |
 | `DATABASE_CA_CERT` | recommended in prod | Contents of the provider's CA cert (Aiven: `ca.pem`). Without it, TLS is encrypted but the server isn't verified |
-| `ADMIN_EMAILS` | no | Comma-separated emails that become admin on sign-up/login |
+| `ADMIN_EMAILS` | yes | Comma-separated emails that become admin on sign-up/login; only these emails can sign up |
 | `PORT` | no | Defaults to 3001 |
 
 ## Deploy (Aiven)

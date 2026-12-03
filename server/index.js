@@ -64,6 +64,8 @@ function readCredentials(req, res) {
 app.post('/api/signup', async (req, res) => {
   const c = readCredentials(req, res);
   if (!c) return;
+  // Private site: only emails in ADMIN_EMAILS may create an account
+  if (!ADMIN_EMAILS.includes(c.email)) return res.status(403).json({ error: 'Sign-up is closed' });
   if (await prisma.user.findUnique({ where: { email: c.email } })) return res.status(409).json({ error: 'That email is already registered' });
   const user = await promoteIfListed(await prisma.user.create({ data: { email: c.email, passwordHash: await hashPassword(c.password) } }));
   await startSession(res, user.id);
