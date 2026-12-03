@@ -259,12 +259,17 @@ app.delete('/api/projects/:id/notes/:noteId', requireUser, ownProject, ownNote, 
   res.json({ ok: true });
 });
 
-app.use(express.static('dist')); // built frontend (npm run build)
+app.use(express.static('public')); // built frontend (npm run build)
 
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({ error: 'server error' });
 });
 
-const port = process.env.PORT || 3001;
-app.listen(port, () => console.log(`API on http://localhost:${port}`));
+// On Vercel the platform calls the exported app; everywhere else we listen ourselves
+if (!process.env.VERCEL) {
+  const port = process.env.PORT || 3001;
+  app.listen(port, () => console.log(`API on http://localhost:${port}`));
+}
+
+export default app;

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "node --watch server/index.js & vite",
     "build": "vite build",
+    "vercel-build": "prisma migrate deploy && vite build",
     "start": "node server/index.js",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
