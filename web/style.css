@@ -102,3 +102,35 @@ button.info { border:none; background:none; padding:2px 6px; color:var(--accent)
 .cal-chip[draggable]:active { cursor:grabbing; }
 .cal-day.over, .cal-unscheduled.over { outline:2px dashed var(--accent); outline-offset:-2px; background:color-mix(in srgb, var(--accent) 8%, var(--card)); }
 .cal-unscheduled { padding:4px 8px 8px; margin:12px -8px 0; border-radius:8px; }
+.cal-wd { display:none; }
+
+/* Phones: calendar becomes a list of days that have posts, the ideas table becomes cards */
+@media (max-width:640px) {
+  body { padding:12px; }
+  input, select, textarea { font-size:16px; } /* below 16px iOS zooms in on focus */
+  button { min-height:40px; }
+  .toolbar button, button.link, button.info, .cal-num { min-height:0; }
+  .who { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+  .editor, .overlay { max-height:100dvh; }
+
+  .cal { grid-template-columns:1fr; min-width:0; }
+  .cal-head, .cal-day.other, .cal-day:not(.today):not(:has(.cal-chip)) { display:none; }
+  .cal:not(:has(.cal-chip))::after { content:'Nothing planned this month.'; padding:12px; background:var(--card); color:var(--muted); }
+  .cal-day { min-height:0; padding:8px; gap:6px; }
+  .cal-wd { display:inline; }
+  .cal-num { font-size:14px; font-weight:600; padding:2px 8px; }
+  .cal-chip { font-size:15px; padding:8px; gap:8px; }
+  .cal-chip .link { -webkit-line-clamp:4; }
+  .cal-chip input { width:20px; height:20px; margin:0; }
+
+  .wrap table, .wrap tbody, .wrap tr.idea { display:block; }
+  .wrap thead { display:none; }
+  .wrap tr.idea { position:relative; padding:12px 8px 12px 44px; border-bottom:1px solid var(--line); }
+  .wrap tr.idea td { display:inline; border:none; padding:0; }
+  .wrap tr.idea td:first-child { position:absolute; left:10px; top:12px; }
+  .wrap tr.idea td:first-child input { width:22px; height:22px; margin:0; }
+  .wrap tr.idea td:nth-child(2), .wrap tr.idea td:nth-child(7):empty { display:none; }
+  .wrap tr.idea td:nth-child(n+3) { font-size:13px; color:var(--muted); }
+  .wrap tr.idea td:nth-child(3)::after, .wrap tr.idea td:nth-child(4)::after { content:' · '; }
+  .wrap tr.idea td:nth-child(6) { display:block; margin-top:4px; font-size:15px; font-weight:600; color:var(--fg); }
+}

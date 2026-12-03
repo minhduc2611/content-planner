@@ -73,7 +73,7 @@ function App({ user, onLogout, onExpired }) {
         <nav className="bar" style={{ margin: 0 }}>
           <a href="#/">Projects</a>
           <a href="#/library">Formats &amp; angles</a>
-          <span>{user.email}{isAdmin && <small> (admin)</small>}</span>
+          <span className="who">{user.email}{isAdmin && <small> (admin)</small>}</span>
           <button onClick={onLogout}>Log out</button>
         </nav>
       </div>
@@ -521,7 +521,7 @@ function Calendar({ projectId, fail }) {
     <>
       <p><a href={`#${ctx.base}`}>← {ctx.p.name}</a> · <a href={`#${ctx.base}/drafts`}>All drafts</a></p>
       <h2 style={{ marginBottom: 4 }}>Posting calendar</h2>
-      <p><small>Drag drafts between days, or onto "Not scheduled" to clear the date. Tick a draft once it's posted. {upcoming} coming up, {unscheduled.length} not scheduled.</small></p>
+      <p><small>Drag drafts between days, or onto "Not scheduled" to clear the date (on a phone, tap a draft and change its date). Tick a draft once it's posted. {upcoming} coming up, {unscheduled.length} not scheduled.</small></p>
       <NewDraft ideas={ctx.ideas} day={day} onDay={setDay} create={ctx.create} label="Plan a post" />
       {ctx.error && <p role="alert" style={{ color: 'crimson' }}>{ctx.error}</p>}
 
@@ -539,7 +539,7 @@ function Calendar({ projectId, fail }) {
           const iso = isoOf(d);
           return (
             <div key={iso} className={`cal-day ${d.getMonth() !== month.getMonth() ? 'other' : ''} ${iso === today ? 'today' : ''} ${over === iso ? 'over' : ''}`} {...dropZone(iso)}>
-              <button className="cal-num" title="Plan a post on this day" onClick={() => setDay(iso)}>{d.getDate()}</button>
+              <button className="cal-num" title="Plan a post on this day" onClick={() => setDay(iso)}><span className="cal-wd">{d.toLocaleDateString(undefined, { weekday: 'short' })} </span>{d.getDate()}</button>
               {(byDay[iso] ?? []).map(chip)}
             </div>
           );
