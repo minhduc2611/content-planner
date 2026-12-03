@@ -11,7 +11,7 @@ import { PLAN, TASK_IDS, RULES, GUT, reel, dayOf, phaseOf, outlierRatio, mixFor 
 const build = p => mix(p.niche.trim() || 'my niche', lines(p.subs), lines(p.formats), lines(p.angles));
 
 function Auth({ onAuthed }) {
-  const [mode, setMode] = useState('login');
+  const mode = location.hash === '#signup' ? 'signup' : 'login'; // sign-up is hidden: open /#signup to make the first account
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -37,9 +37,6 @@ function Auth({ onAuthed }) {
       {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
       <div className="bar">
         <button className="primary" disabled={busy}>{mode === 'login' ? 'Log in' : 'Create account'}</button>
-        <button type="button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }}>
-          {mode === 'login' ? 'No account? Sign up' : 'Have an account? Log in'}
-        </button>
       </div>
     </form>
   );
